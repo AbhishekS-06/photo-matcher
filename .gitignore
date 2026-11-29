@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+
+# Claude Code files (kept local, not part of the repo)
+CLAUDE.md
+.claude/
+
+# Local data: caches, reports, Takeout exports — never commit personal media metadata
+*.sqlite
+*.db
+output/
+takeout/
