@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 import typer
@@ -10,6 +11,8 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn
 from rich.table import Table
 
 from .icloud import DEFAULT_LIBRARY, scan_library
+from .matching import match
+from .models import MediaAsset
 from .summary import Bucket, LibrarySummary, human_bytes, summarize
 from .takeout.scanner import scan_takeout
 
@@ -80,6 +83,40 @@ def takeout_summary(
     console.print(
         f"Live Photos: {s.live_photos:,}   No date taken: {no_date:,}   Skipped (not photo/video): {len(skipped):,}"
     )
+
+
+@app.command("match")
+def match_cmd(
+    takeout: Path = typer.Argument(..., help="Folder containing the takeout-*.zip files."),
+    library: Path = typer.Option(DEFAULT_LIBRARY, "--library", "-l", help="Path to the .photoslibrary bundle."),
+) -> None:
+    """Match iCloud against Google: what's in both, iCloud only, Google only."""
+    try:
+        with console.status("Reading iCloud library…"):
+            icloud = scan_library(library)
+        with console.status("Reading Takeout zips…"):
+            google, _ = scan_takeout(takeout)
+    except FileNotFoundError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
+    r = match(icloud, google)
+
+    def gb(items: list[MediaAsset]) -> str:
+        return human_bytes(sum(a.total_size_bytes or 0 for a in items))
+
+    table = Table(title="iCloud ↔ Google Photos")
+    table.add_column("")
+    table.add_column("Items", justify="right")
+    table.add_column("Size", justify="right")
+    table.add_row("In both", f"{len(r.matches):,}", gb([m.icloud for m in r.matches]))
+    table.add_row("iCloud only", f"{len(r.icloud_only):,}", gb(r.icloud_only), style="bold yellow")
+    table.add_row("Google only", f"{len(r.google_only):,}", gb(r.google_only))
+    console.print(table)
+
+    conf = Counter(m.confidence for m in r.matches)
+    console.print(f"Match confidence: high {conf['high']:,}   medium {conf['medium']:,}   low {conf['low']:,}")
+    console.print("[yellow]iCloud only = not backed up in Google Photos.[/yellow] Sizes use iCloud's recorded sizes.")
 
 
 def print_summary_table(title: str, s: LibrarySummary, *, show_downloaded: bool) -> None:
