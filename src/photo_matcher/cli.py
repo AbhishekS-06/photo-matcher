@@ -77,9 +77,9 @@ def takeout_summary(
     s = summarize(assets)
     print_summary_table(f"Google Takeout — {folder.name}", s, show_downloaded=False)
     no_date = sum(a.date_taken is None for a in assets)
-    console.print(f"No date taken: {no_date:,}   Skipped (not photo/video): {len(skipped):,}")
-    if no_date:
-        console.print("[yellow]Videos without a date are mostly Live Photo halves; a later step joins them.[/yellow]")
+    console.print(
+        f"Live Photos: {s.live_photos:,}   No date taken: {no_date:,}   Skipped (not photo/video): {len(skipped):,}"
+    )
 
 
 def print_summary_table(title: str, s: LibrarySummary, *, show_downloaded: bool) -> None:

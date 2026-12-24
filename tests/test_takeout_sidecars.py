@@ -36,31 +36,15 @@ def test_edited_uses_original_sidecar():
     assert p[D + "IMG_2-edited.jpg"] == D + "IMG_2.jpg.supplemental-metadata.json"
 
 
-def test_live_photo_video_uses_still_sidecar():
-    p = pairs("IMG_3.HEIC", "IMG_3.MP4", "IMG_3.HEIC.supplemental-metadata.json")
-    assert p[D + "IMG_3.MP4"] == D + "IMG_3.HEIC.supplemental-metadata.json"
-
-
-def test_video_with_own_sidecar_keeps_it():
-    p = pairs("IMG_4.HEIC", "IMG_4.MOV", "IMG_4.HEIC.supplemental-metadata.json", "IMG_4.MOV.supplemental-metadata.json")
+def test_video_with_own_sidecar():
+    p = pairs("IMG_4.MOV", "IMG_4.MOV.supplemental-metadata.json")
     assert p[D + "IMG_4.MOV"] == D + "IMG_4.MOV.supplemental-metadata.json"
 
 
-def test_live_half_ignores_png_with_same_name():
-    p = pairs("IMG_6.HEIC", "IMG_6.PNG", "IMG_6.MP4",
-              "IMG_6.HEIC.supplemental-metadata.json", "IMG_6.PNG.supplemental-metadata.json")
-    assert p[D + "IMG_6.MP4"] == D + "IMG_6.HEIC.supplemental-metadata.json"
-
-
-def test_ambiguous_live_half_is_not_guessed():
-    p = pairs("X.jpg", "X.jpg.supplemental-metadata.json", "X.heic", "X.heic.supplemental-metadata.json", "X.mp4")
-    assert p[D + "X.mp4"] is None
-
-
-def test_counter_names_are_not_paired_by_name():
-    # (N) counters run per extension, so X(4).mp4 is unrelated to X(4).heic
-    p = pairs("X(4).heic", "X.heic.supplemental-metadata(4).json", "X(4).mp4")
-    assert p[D + "X(4).mp4"] is None
+def test_live_video_half_is_not_paired_by_name():
+    # never borrow the still's sidecar by name: names collide; the scanner joins by content ID instead
+    p = pairs("IMG_3.HEIC", "IMG_3.MP4", "IMG_3.HEIC.supplemental-metadata.json")
+    assert p[D + "IMG_3.MP4"] is None
 
 
 def test_missing_sidecar_and_no_extension():
