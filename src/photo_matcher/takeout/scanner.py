@@ -16,6 +16,7 @@ from pillow_heif import register_heif_opener
 
 from ..models import Kind, MediaAsset, Source
 from .sidecars import pair_sidecars
+from .video import video_info
 
 register_heif_opener()
 
@@ -64,20 +65,24 @@ def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
                 skipped.append(name)
                 continue
             sidecar = json.loads(open_zips[where[sidecar_name]].read(sidecar_name)) if sidecar_name else {}
-            width = height = None
-            if ext in IMAGE_EXTS:
-                with open_zips[where[name]].open(name) as f:
+            width = height = duration = None
+            date_taken = taken_time(sidecar)
+            with open_zips[where[name]].open(name) as f:
+                if ext in IMAGE_EXTS:
                     width, height = image_size(f)
+                else:
+                    duration, created = video_info(f)
+                    date_taken = date_taken or created  # header date only when there's no sidecar
             assets.append(
                 MediaAsset(
                     source=Source.GOOGLE,
                     id=name,
                     filename=sidecar.get("title") or PurePosixPath(name).name,
                     kind=Kind.VIDEO if ext in VIDEO_EXTS else Kind.PHOTO,
-                    date_taken=taken_time(sidecar),
+                    date_taken=date_taken,
                     width=width,
                     height=height,
-                    duration_s=None,
+                    duration_s=duration,
                     size_bytes=sizes[name],
                     path=None,  # lives inside a zip, not on disk
                 )
