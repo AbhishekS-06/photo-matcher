@@ -9,9 +9,15 @@ import json
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+from typing import IO
+
+from PIL import Image
+from pillow_heif import register_heif_opener
 
 from ..models import Kind, MediaAsset, Source
 from .sidecars import pair_sidecars
+
+register_heif_opener()
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".heic", ".png", ".gif", ".webp", ".avif", ".dng", ".tif", ".tiff", ".bmp"}
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".3gp", ".avi", ".mkv", ".mpg"}
@@ -21,6 +27,15 @@ def taken_time(sidecar: dict) -> datetime | None:
     """photoTakenTime is a UTC epoch string; missing or 0 means unknown."""
     ts = int(sidecar.get("photoTakenTime", {}).get("timestamp") or 0)
     return datetime.fromtimestamp(ts, timezone.utc) if ts else None
+
+
+def image_size(f: IO[bytes]) -> tuple[int | None, int | None]:
+    """Stored pixel size (EXIF rotation not applied). Unreadable images give (None, None)."""
+    try:
+        with Image.open(f) as im:
+            return im.size
+    except Exception:  # corrupt or unsupported file: unknown size, keep scanning
+        return None, None
 
 
 def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
@@ -49,6 +64,10 @@ def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
                 skipped.append(name)
                 continue
             sidecar = json.loads(open_zips[where[sidecar_name]].read(sidecar_name)) if sidecar_name else {}
+            width = height = None
+            if ext in IMAGE_EXTS:
+                with open_zips[where[name]].open(name) as f:
+                    width, height = image_size(f)
             assets.append(
                 MediaAsset(
                     source=Source.GOOGLE,
@@ -56,8 +75,8 @@ def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
                     filename=sidecar.get("title") or PurePosixPath(name).name,
                     kind=Kind.VIDEO if ext in VIDEO_EXTS else Kind.PHOTO,
                     date_taken=taken_time(sidecar),
-                    width=None,  # read from the image header in a later step
-                    height=None,
+                    width=width,
+                    height=height,
                     duration_s=None,
                     size_bytes=sizes[name],
                     path=None,  # lives inside a zip, not on disk

@@ -1,8 +1,10 @@
+import io
 import json
 import zipfile
 from datetime import datetime, timezone
 
 import pytest
+from PIL import Image
 
 from photo_matcher.models import Kind, Source
 from photo_matcher.takeout.scanner import scan_takeout, taken_time
@@ -39,6 +41,23 @@ def test_scan_reads_across_zips(tmp_path):
     assert video.filename == "clip.MOV"
 
     assert skipped == [D + "notes.txt"]
+
+
+def image_bytes(fmt, size):
+    buf = io.BytesIO()
+    Image.new("RGB", size).save(buf, fmt)
+    return buf.getvalue()
+
+
+def test_image_dimensions(tmp_path):
+    make_zip(tmp_path / "takeout-x-001.zip", {
+        "a.png": image_bytes("PNG", (30, 20)),
+        "b.heic": image_bytes("HEIF", (64, 48)),
+        "broken.jpg": b"not an image",
+        "clip.mp4": b"v",
+    })
+    dims = {a.id.removeprefix(D): (a.width, a.height) for a in scan_takeout(tmp_path)[0]}
+    assert dims == {"a.png": (30, 20), "b.heic": (64, 48), "broken.jpg": (None, None), "clip.mp4": (None, None)}
 
 
 def test_no_zips(tmp_path):
