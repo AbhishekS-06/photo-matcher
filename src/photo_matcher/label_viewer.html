@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label matches</title>
+<style>
+  :root { --bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --line: #e7e5e4; --same: #15803d; --diff: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1c1917; --fg: #fafaf9; --muted: #a8a29e; --line: #44403c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+  figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  figure img { width: 100%; height: 60vh; object-fit: contain; display: block; }
+  figcaption { font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; padding: 10px 16px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+  button.same { border-color: var(--same); color: var(--same); }
+  button.diff { border-color: var(--diff); color: var(--diff); }
+  .current { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 style="font-size:20px;margin:0">Same photo?</h1>
+    <span class="muted" id="progress"></span>
+  </header>
+  <div class="pair">
+    <figure><img id="i" alt="iCloud photo"><figcaption id="icap"></figcaption></figure>
+    <figure><img id="g" alt="Google photo"><figcaption id="gcap"></figcaption></figure>
+  </div>
+  <div class="buttons">
+    <button class="same" data-label="same">Same (Y)</button>
+    <button class="diff" data-label="different">Different (N)</button>
+    <button data-label="unsure">Unsure (U)</button>
+    <button id="back">← Back</button>
+    <button id="download">Download labels.json</button>
+  </div>
+  <p class="muted" id="current"></p>
+</main>
+<script>
+const PAIRS = /*PAIRS*/[];
+const KEY = "photo-matcher-labels";
+let labels = {};
+try { labels = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+let k = PAIRS.findIndex(p => !(p.k in labels));
+if (k < 0) k = PAIRS.length - 1;
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify(labels)); } catch (e) {} }
+function show() {
+  const p = PAIRS[k];
+  document.getElementById("i").src = `i_${p.k}.jpg`;
+  document.getElementById("g").src = `g_${p.k}.jpg`;
+  document.getElementById("icap").textContent = `iCloud · ${p.icloud}`;
+  document.getElementById("gcap").textContent = `Google · ${p.google}`;
+  const done = Object.keys(labels).length;
+  document.getElementById("progress").textContent = `${k + 1} / ${PAIRS.length} · ${done} labeled`;
+  document.getElementById("current").textContent = p.k in labels ? `Labeled: ${labels[p.k]}` : "";
+}
+function mark(label) {
+  labels[PAIRS[k].k] = label; save();
+  if (k < PAIRS.length - 1) k++;
+  show();
+}
+document.querySelectorAll("[data-label]").forEach(b => b.onclick = () => mark(b.dataset.label));
+document.getElementById("back").onclick = () => { if (k > 0) k--; show(); };
+document.getElementById("download").onclick = () => {
+  const rows = PAIRS.filter(p => p.k in labels).map(p => ({ ...p, label: labels[p.k] }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(rows, null, 1)], { type: "application/json" }));
+  a.download = "labels.json"; a.click();
+};
+document.addEventListener("keydown", e => {
+  const map = { y: "same", n: "different", u: "unsure" };
+  if (map[e.key]) mark(map[e.key]);
+  if (e.key === "ArrowLeft") document.getElementById("back").click();
+});
+show();
+</script>
+</body>
+</html>

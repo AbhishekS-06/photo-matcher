@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -14,7 +16,8 @@ from .icloud import DEFAULT_LIBRARY, scan_library
 from .matching import match
 from .models import MediaAsset
 from .summary import Bucket, LibrarySummary, human_bytes, summarize
-from .takeout.scanner import scan_takeout
+from .evaluation import precision_by_level, sample_matches
+from .takeout.scanner import scan_takeout, zip_index
 
 app = typer.Typer(help="Match iCloud Photos against Google Photos (read-only).", no_args_is_help=True)
 icloud_app = typer.Typer(help="Inspect the local iCloud Photos library.", no_args_is_help=True)
@@ -117,6 +120,54 @@ def match_cmd(
     conf = Counter(m.confidence for m in r.matches)
     console.print(f"Match confidence: high {conf['high']:,}   medium {conf['medium']:,}   low {conf['low']:,}")
     console.print("[yellow]iCloud only = not backed up in Google Photos.[/yellow] Sizes use iCloud's recorded sizes.")
+
+
+@app.command("label")
+def label_cmd(
+    takeout: Path = typer.Argument(..., help="Folder containing the takeout-*.zip files."),
+    per_level: int = typer.Option(50, help="Pairs to sample from each confidence level."),
+    out: Path = typer.Option(Path("output/labeling"), help="Where to write the viewer and thumbnails."),
+    library: Path = typer.Option(DEFAULT_LIBRARY, "--library", "-l", help="Path to the .photoslibrary bundle."),
+) -> None:
+    """Export a sample of matched pairs for hand-labeling, then open index.html in a browser."""
+    from .images import icloud_image_data, thumbnail_jpeg  # macOS frameworks: load only when needed
+
+    with console.status("Reading both libraries…"):
+        icloud = scan_library(library)
+        google, _ = scan_takeout(takeout)
+        where, _ = zip_index(takeout)
+    sample = sample_matches(match(icloud, google).matches, per_level)
+
+    out.mkdir(parents=True, exist_ok=True)
+    pairs = []
+    zips: dict[Path, zipfile.ZipFile] = {}
+    with Progress(TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), console=console) as progress:
+        task = progress.add_task("Fetching images (iCloud-only photos download, ~20 s each)", total=len(sample))
+        for k, m in enumerate(sample):
+            z = zips.setdefault(where[m.google.id], zipfile.ZipFile(where[m.google.id]))
+            i_jpg = thumbnail_jpeg(icloud_image_data(m.icloud.id) or b"")
+            g_jpg = thumbnail_jpeg(z.read(m.google.id))
+            progress.advance(task)
+            if not (i_jpg and g_jpg):
+                continue  # couldn't get one side; leave the pair out rather than show a blank
+            (out / f"i_{k}.jpg").write_bytes(i_jpg)
+            (out / f"g_{k}.jpg").write_bytes(g_jpg)
+            pairs.append({"k": k, "confidence": m.confidence, "icloud": m.icloud.filename, "google": m.google.id})
+
+    viewer = (Path(__file__).parent / "label_viewer.html").read_text()
+    (out / "index.html").write_text(viewer.replace("/*PAIRS*/[]", json.dumps(pairs)))
+    console.print(f"{len(pairs)} pairs ready. Open {out / 'index.html'}, label them, then download labels.json.")
+
+
+@app.command("evaluate")
+def evaluate_cmd(labels: Path = typer.Argument(..., help="labels.json downloaded from the labeling page.")) -> None:
+    """Precision of each confidence level, from your hand labels."""
+    table = Table(title="Matcher precision (hand-labeled)")
+    for col in ("Confidence", "Correct", "Labeled", "Precision"):
+        table.add_column(col, justify="right" if col != "Confidence" else "left")
+    for level, (correct, judged) in precision_by_level(json.loads(labels.read_text())).items():
+        table.add_row(level, f"{correct}", f"{judged}", f"{correct / judged:.1%}" if judged else "–")
+    console.print(table)
 
 
 def print_summary_table(title: str, s: LibrarySummary, *, show_downloaded: bool) -> None:
