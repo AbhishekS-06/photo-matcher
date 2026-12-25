@@ -80,13 +80,11 @@ def join_live_photos(assets: list[MediaAsset], content_ids: dict[str, str]) -> l
     ]
 
 
-def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
-    """Return (assets, skipped) for every takeout-*.zip in folder. skipped = non-media files."""
+def zip_index(folder: Path | str) -> tuple[dict[str, Path], dict[str, int]]:
+    """(member name -> zip it's in, member name -> uncompressed size) across every takeout-*.zip."""
     zips = sorted(Path(folder).expanduser().glob("takeout-*.zip"))
     if not zips:
         raise FileNotFoundError(f"No takeout-*.zip files in {folder}")
-
-    # A sidecar can land in a different zip than its photo, so index every zip first.
     where: dict[str, Path] = {}
     sizes: dict[str, int] = {}
     for z in zips:
@@ -95,9 +93,15 @@ def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
                 if not info.is_dir():
                     where[info.filename] = z
                     sizes[info.filename] = info.file_size
+    return where, sizes
 
+
+def scan_takeout(folder: Path | str) -> tuple[list[MediaAsset], list[str]]:
+    """Return (assets, skipped) for every takeout-*.zip in folder. skipped = non-media files."""
+    # A sidecar can land in a different zip than its photo, so index every zip first.
+    where, sizes = zip_index(folder)
     pairs = pair_sidecars(where)
-    open_zips = {z: zipfile.ZipFile(z) for z in zips}
+    open_zips = {z: zipfile.ZipFile(z) for z in set(where.values())}
     try:
         assets, skipped, content_ids = [], [], {}
         for name, sidecar_name in pairs.items():
